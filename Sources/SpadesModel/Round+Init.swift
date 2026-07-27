@@ -51,7 +51,7 @@ extension Round {
         self.playerStates = states
 
         let firstBidderIndex: Int = (dealerIndex + 1) % players.count
-        self.state = .bidding(playerID: players[firstBidderIndex].id)
+        self.state = .bidding(playerId: players[firstBidderIndex].id)
     }
 
     /// Starts the next hand with carried-over scores/bags.

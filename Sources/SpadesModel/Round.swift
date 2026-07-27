@@ -66,8 +66,9 @@ public struct Round: Equatable, Codable, Sendable {
     // MARK: - State
 
     public enum State: Equatable, Codable, Sendable {
-        case bidding(playerID: PlayerID)
-        case playing(playerID: PlayerID)
+        // `playerId` (not `playerID`): convertFromSnakeCase maps player_id → playerId.
+        case bidding(playerId: PlayerID)
+        case playing(playerId: PlayerID)
         case handComplete
         case gameComplete(winnerId: PlayerID)
 

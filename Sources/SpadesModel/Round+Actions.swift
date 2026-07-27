@@ -131,7 +131,7 @@ extension Round {
             resolveTrick()
         } else {
             let nextIndex: Int = (psIndex + 1) % playerStates.count
-            state = .playing(playerID: playerStates[nextIndex].player.id)
+            state = .playing(playerId: playerStates[nextIndex].player.id)
         }
     }
 }
@@ -142,10 +142,10 @@ extension Round {
     mutating func advanceAfterBid(from psIndex: Int) {
         let nextBidderIndex: Int = (psIndex + 1) % playerStates.count
         if playerStates[nextBidderIndex].bid == nil {
-            state = .bidding(playerID: playerStates[nextBidderIndex].player.id)
+            state = .bidding(playerId: playerStates[nextBidderIndex].player.id)
         } else {
             let leaderIndex: Int = (dealerIndex + 1) % playerStates.count
-            state = .playing(playerID: playerStates[leaderIndex].player.id)
+            state = .playing(playerId: playerStates[leaderIndex].player.id)
         }
     }
 
@@ -188,7 +188,7 @@ extension Round {
             calculateScores()
             finalizeHand()
         } else {
-            state = .playing(playerID: winningPlay.playerID)
+            state = .playing(playerId: winningPlay.playerID)
         }
     }
 
