@@ -53,4 +53,26 @@ extension Round {
         let firstBidderIndex: Int = (dealerIndex + 1) % players.count
         self.state = .bidding(playerID: players[firstBidderIndex].id)
     }
+
+    /// Starts the next hand with carried-over scores/bags.
+    /// Returns `nil` when a player has already reached `ruleOptions.scoreLimit`.
+    public static func nextRound(
+        previous: Round,
+        cookedDeck: [Card]? = nil
+    ) throws -> Round? {
+        let players: [Player] = previous.playerStates.map(\.player)
+
+        if previous.ruleOptions.scoreLimit > 0,
+           players.contains(where: { $0.score >= previous.ruleOptions.scoreLimit }) {
+            return nil
+        }
+
+        let nextDealer: Int = (previous.dealerIndex + 1) % players.count
+        return try .init(
+            ruleOptions: previous.ruleOptions,
+            players: players,
+            cookedDeck: cookedDeck,
+            dealerIndex: nextDealer
+        )
+    }
 }

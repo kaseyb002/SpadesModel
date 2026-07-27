@@ -69,6 +69,7 @@ public struct Round: Equatable, Codable, Sendable {
         case bidding(playerID: PlayerID)
         case playing(playerID: PlayerID)
         case handComplete
+        case gameComplete(winnerId: PlayerID)
 
         public var logValue: String {
             switch self {
@@ -78,6 +79,8 @@ public struct Round: Equatable, Codable, Sendable {
                 "Waiting for \(id) to play"
             case .handComplete:
                 "Hand complete"
+            case .gameComplete(let winnerID):
+                "\(winnerID) won the game."
             }
         }
     }

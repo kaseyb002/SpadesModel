@@ -6,6 +6,7 @@ extension Round {
 
     // MARK: - Place Bid
 
+    /// Places a standard bid (`1...tricksPerHand`) or nil (`0` when `ruleOptions.nilAllowed`).
     public mutating func placeBid(playerID: PlayerID, bid: Int) throws {
         guard case .bidding(let expectedID) = state else {
             throw SpadesModelError.notInBiddingPhase
@@ -13,27 +14,55 @@ extension Round {
         guard playerID == expectedID else {
             throw SpadesModelError.notYourTurn
         }
-        guard bid >= 1 && bid <= tricksPerHand else {
-            throw SpadesModelError.invalidBid
-        }
         guard let psIndex: Int = playerStateIndex(for: playerID) else {
             throw SpadesModelError.playerNotFound
         }
 
+        if bid == 0 {
+            guard ruleOptions.nilAllowed else {
+                throw SpadesModelError.nilNotAllowed
+            }
+        } else {
+            guard bid >= 1 && bid <= tricksPerHand else {
+                throw SpadesModelError.invalidBid
+            }
+        }
+
         playerStates[psIndex].bid = bid
+        playerStates[psIndex].isBlindNil = false
 
         log.addAction(.init(
             playerID: playerID,
             decision: .placedBid(amount: bid)
         ))
 
-        let nextBidderIndex: Int = (psIndex + 1) % playerStates.count
-        if playerStates[nextBidderIndex].bid == nil {
-            state = .bidding(playerID: playerStates[nextBidderIndex].player.id)
-        } else {
-            let leaderIndex: Int = (dealerIndex + 1) % playerStates.count
-            state = .playing(playerID: playerStates[leaderIndex].player.id)
+        advanceAfterBid(from: psIndex)
+    }
+
+    /// Places a blind nil bid when allowed by `ruleOptions.blindNil`.
+    public mutating func placeBlindNil(playerID: PlayerID) throws {
+        guard case .bidding(let expectedID) = state else {
+            throw SpadesModelError.notInBiddingPhase
         }
+        guard playerID == expectedID else {
+            throw SpadesModelError.notYourTurn
+        }
+        guard canPlaceBlindNil(playerID: playerID) else {
+            throw SpadesModelError.blindNilNotAllowed
+        }
+        guard let psIndex: Int = playerStateIndex(for: playerID) else {
+            throw SpadesModelError.playerNotFound
+        }
+
+        playerStates[psIndex].bid = 0
+        playerStates[psIndex].isBlindNil = true
+
+        log.addAction(.init(
+            playerID: playerID,
+            decision: .placedBlindNil
+        ))
+
+        advanceAfterBid(from: psIndex)
     }
 
     // MARK: - Play Card
@@ -95,7 +124,7 @@ extension Round {
 
         log.addAction(.init(
             playerID: playerID,
-            decision: .playedCard(cardID: cardID)
+            decision: .playedCard(cardId: cardID)
         ))
 
         if currentTrick.count == playerStates.count {
@@ -110,6 +139,16 @@ extension Round {
 // MARK: - Internal Helpers
 
 extension Round {
+    mutating func advanceAfterBid(from psIndex: Int) {
+        let nextBidderIndex: Int = (psIndex + 1) % playerStates.count
+        if playerStates[nextBidderIndex].bid == nil {
+            state = .bidding(playerID: playerStates[nextBidderIndex].player.id)
+        } else {
+            let leaderIndex: Int = (dealerIndex + 1) % playerStates.count
+            state = .playing(playerID: playerStates[leaderIndex].player.id)
+        }
+    }
+
     mutating func resolveTrick() {
         guard let leadPlay: TrickPlay = currentTrick.first,
               let leadCard: Card = cardsMap[leadPlay.cardID] else { return }
@@ -147,10 +186,23 @@ extension Round {
         let allCardsPlayed: Bool = playerStates.allSatisfy { $0.hand.isEmpty }
         if allCardsPlayed {
             calculateScores()
-            state = .handComplete
-            ended = .now
+            finalizeHand()
         } else {
             state = .playing(playerID: winningPlay.playerID)
+        }
+    }
+
+    mutating func finalizeHand() {
+        ended = .now
+
+        if let winner: Player = playerMeetingScoreLimit() {
+            state = .gameComplete(winnerId: winner.id)
+            log.addAction(.init(
+                playerID: winner.id,
+                decision: .gameWon(finalScore: winner.score)
+            ))
+        } else {
+            state = .handComplete
         }
     }
 

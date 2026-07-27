@@ -23,14 +23,22 @@ public struct AIEngine: Sendable {
         guard let ps: PlayerState = round.playerState(for: playerID) else { return 1 }
         let hand: [Card] = ps.hand.compactMap { round.cardsMap[$0] }
 
+        let estimate: Int
         switch difficulty {
         case .easy:
-            return bidEasy(hand: hand, tricksPerHand: round.tricksPerHand)
+            estimate = bidEasy(hand: hand, tricksPerHand: round.tricksPerHand)
         case .medium:
-            return bidMedium(hand: hand, tricksPerHand: round.tricksPerHand)
+            estimate = bidMedium(hand: hand, tricksPerHand: round.tricksPerHand)
         case .hard:
-            return bidHard(hand: hand, tricksPerHand: round.tricksPerHand)
+            estimate = bidHard(hand: hand, tricksPerHand: round.tricksPerHand)
         }
+
+        if round.ruleOptions.nilAllowed,
+           shouldBidNil(hand: hand, estimate: estimate) {
+            return 0
+        }
+
+        return max(1, estimate)
     }
 
     public func chooseCard(for round: Round, playerID: PlayerID) -> CardID? {
@@ -39,6 +47,11 @@ public struct AIEngine: Sendable {
 
         guard let ps: PlayerState = round.playerState(for: playerID) else {
             return legal.first?.id
+        }
+
+        // Prefer dumping winners when trying to make nil.
+        if ps.bid == 0 {
+            return playForNil(legal: legal, round: round)
         }
 
         switch difficulty {
@@ -54,8 +67,14 @@ public struct AIEngine: Sendable {
     public func makeMove(on round: inout Round, playerID: PlayerID) throws {
         switch round.state {
         case .bidding(let id) where id == playerID:
-            let bid: Int = makeBid(for: round, playerID: playerID)
-            try round.placeBid(playerID: playerID, bid: bid)
+            if difficulty == .hard,
+               round.canPlaceBlindNil(playerID: playerID),
+               shouldBidBlindNil(in: round, playerID: playerID) {
+                try round.placeBlindNil(playerID: playerID)
+            } else {
+                let bid: Int = makeBid(for: round, playerID: playerID)
+                try round.placeBid(playerID: playerID, bid: bid)
+            }
 
         case .playing(let id) where id == playerID:
             guard let cardID: CardID = chooseCard(for: round, playerID: playerID) else {
@@ -69,6 +88,43 @@ public struct AIEngine: Sendable {
     }
 
     // MARK: - Bidding Strategies
+
+    private func shouldBidNil(hand: [Card], estimate: Int) -> Bool {
+        guard estimate <= 1 else { return false }
+        let highSpades: Int = hand.filter { $0.suit == .spades && $0.rank >= .queen }.count
+        let aces: Int = hand.filter { $0.rank == .ace }.count
+        return highSpades == 0 && aces == 0 && difficulty != .easy
+    }
+
+    private func shouldBidBlindNil(in round: Round, playerID: PlayerID) -> Bool {
+        guard let score: Int = round.player(byID: playerID)?.score else { return false }
+        let leader: Int = round.playerStates.map(\.player.score).max() ?? 0
+        return leader - score >= 200
+    }
+
+    private func playForNil(legal: [Card], round: Round) -> CardID? {
+        if round.currentTrick.isEmpty {
+            return legal.min(by: { $0.rank < $1.rank })?.id
+        }
+
+        guard let leadSuit: Suit = round.leadSuit,
+              let leadPlay: Round.TrickPlay = round.currentTrick.first,
+              let leadCard: Card = round.cardsMap[leadPlay.cardID] else {
+            return legal.min(by: { $0.rank < $1.rank })?.id
+        }
+
+        let currentWinner: Card = round.currentTrick.compactMap { play -> Card? in
+            round.cardsMap[play.cardID]
+        }.reduce(leadCard) { best, card in
+            round.beats(card, beats: best, leadSuit: leadSuit) ? card : best
+        }
+
+        let losingCards: [Card] = legal.filter { !round.beats($0, beats: currentWinner, leadSuit: leadSuit) }
+        if let safe: Card = losingCards.max(by: { $0.rank < $1.rank }) {
+            return safe.id
+        }
+        return legal.min(by: { $0.rank < $1.rank })?.id
+    }
 
     private func bidEasy(hand: [Card], tricksPerHand: Int) -> Int {
         let spadeCount: Int = hand.filter { $0.suit == .spades }.count

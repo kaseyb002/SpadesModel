@@ -2,7 +2,16 @@ import Foundation
 
 extension Round {
     public var isComplete: Bool {
-        if case .handComplete = state { return true }
+        switch state {
+        case .handComplete, .gameComplete:
+            true
+        case .bidding, .playing:
+            false
+        }
+    }
+
+    public var isGameComplete: Bool {
+        if case .gameComplete = state { return true }
         return false
     }
 
@@ -10,13 +19,20 @@ extension Round {
         switch state {
         case .bidding(let id): id
         case .playing(let id): id
-        case .handComplete: nil
+        case .handComplete, .gameComplete: nil
         }
     }
 
     public var currentPlayer: Player? {
         guard let id: PlayerID = currentPlayerID else { return nil }
         return player(byID: id)
+    }
+
+    public var winner: Player? {
+        if case .gameComplete(let winnerID) = state {
+            return player(byID: winnerID)
+        }
+        return playerMeetingScoreLimit()
     }
 
     public func player(byID id: PlayerID) -> Player? {
@@ -42,6 +58,30 @@ extension Round {
 
     public var allBidsPlaced: Bool {
         playerStates.allSatisfy { $0.bid != nil }
+    }
+
+    /// Whether the current bidder may place a blind nil under the active rules.
+    public func canPlaceBlindNil(playerID: PlayerID) -> Bool {
+        switch ruleOptions.blindNil {
+        case .never:
+            return false
+        case .anytime:
+            return true
+        case .whenBehindBy(let points):
+            guard let myScore: Int = player(byID: playerID)?.score else { return false }
+            let leaderScore: Int = playerStates.map(\.player.score).max() ?? 0
+            return leaderScore - myScore >= points
+        }
+    }
+
+    /// Legal non-blind bids for a player (`0` included when nil is allowed).
+    public func legalBids(for playerID: PlayerID) -> [Int] {
+        var bids: [Int] = Array(1...tricksPerHand)
+        if ruleOptions.nilAllowed {
+            bids.insert(0, at: 0)
+        }
+        _ = playerID
+        return bids
     }
 
     public func legalCards(for playerID: PlayerID) -> [Card] {
@@ -93,12 +133,27 @@ extension Round {
               let leadCard: Card = cardsMap[leadPlay.cardID] else { return nil }
         return leadCard.suit
     }
+
+    func playerMeetingScoreLimit() -> Player? {
+        let limit: Int = ruleOptions.scoreLimit
+        guard limit > 0 else { return nil }
+
+        let qualified: [Player] = playerStates
+            .map(\.player)
+            .filter { $0.score >= limit }
+            .sorted { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.bags < rhs.bags
+            }
+
+        return qualified.first
+    }
 }
 
 extension Round.State {
     public var isComplete: Bool {
         switch self {
-        case .handComplete: true
+        case .handComplete, .gameComplete: true
         case .bidding, .playing: false
         }
     }

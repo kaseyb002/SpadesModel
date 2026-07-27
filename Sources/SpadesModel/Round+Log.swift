@@ -11,17 +11,21 @@ extension Round {
 
             public enum Decision: Equatable, Codable, Sendable {
                 case placedBid(amount: Int)
-                case playedCard(cardID: CardID)
+                case placedBlindNil
+                case playedCard(cardId: CardID)
                 case wonTrick(trickNumber: Int)
                 case scoredPoints(earned: Int, newScore: Int)
                 case bagPenalty(bags: Int, penalty: Int)
+                case gameWon(finalScore: Int)
 
                 public enum CodingKeys: String, CodingKey {
                     case placedBid
+                    case placedBlindNil
                     case playedCard
                     case wonTrick
                     case scoredPoints
                     case bagPenalty
+                    case gameWon
                 }
             }
 

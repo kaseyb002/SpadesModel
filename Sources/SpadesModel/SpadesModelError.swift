@@ -7,6 +7,8 @@ public enum SpadesModelError: Error, Equatable, Sendable {
     case notInPlayingPhase
     case notYourTurn
     case invalidBid
+    case nilNotAllowed
+    case blindNilNotAllowed
     case playerNotFound
     case cardNotInHand
     case cardNotPlayable

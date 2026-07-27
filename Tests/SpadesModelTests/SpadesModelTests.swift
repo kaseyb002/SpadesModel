@@ -199,9 +199,43 @@ func allBidsTransitionsToPlaying() throws {
 
 @Test
 func invalidBidTooLow() throws {
+    var round: Round = try Round(
+        ruleOptions: .init(nilAllowed: false),
+        players: makePlayers()
+    )
+
+    #expect(throws: SpadesModelError.nilNotAllowed) {
+        try round.placeBid(playerID: "p2", bid: 0)
+    }
+}
+
+@Test
+func invalidBidNegative() throws {
     var round: Round = try makeReadyRound()
 
     #expect(throws: SpadesModelError.invalidBid) {
+        try round.placeBid(playerID: "p2", bid: -1)
+    }
+}
+
+@Test
+func nilBidAllowed() throws {
+    var round: Round = try makeReadyRound()
+
+    try round.placeBid(playerID: "p2", bid: 0)
+
+    #expect(round.playerStates[1].bid == 0)
+    #expect(round.playerStates[1].isBlindNil == false)
+}
+
+@Test
+func nilBidRejectedWhenDisabled() throws {
+    var round: Round = try Round(
+        ruleOptions: .init(nilAllowed: false),
+        players: makePlayers()
+    )
+
+    #expect(throws: SpadesModelError.nilNotAllowed) {
         try round.placeBid(playerID: "p2", bid: 0)
     }
 }
@@ -818,7 +852,7 @@ func logTrimming() throws {
     for _ in 0..<150 {
         round.log.addAction(.init(
             playerID: "p1",
-            decision: .playedCard(cardID: 0)
+            decision: .playedCard(cardId: 0)
         ))
     }
 
@@ -899,6 +933,10 @@ func defaultRuleOptions() {
     #expect(options.penalizeFailedBid == true)
     #expect(options.bagPenaltyThreshold == 10)
     #expect(options.bagPenaltyAmount == 100)
+    #expect(options.scoreLimit == 500)
+    #expect(options.nilAllowed == true)
+    #expect(options.nilPoints == 100)
+    #expect(options.blindNil == .never)
 }
 
 @Test
@@ -906,7 +944,11 @@ func customRuleOptions() throws {
     let options: RuleOptions = RuleOptions(
         penalizeFailedBid: false,
         bagPenaltyThreshold: 5,
-        bagPenaltyAmount: 50
+        bagPenaltyAmount: 50,
+        scoreLimit: 200,
+        nilAllowed: false,
+        nilPoints: 50,
+        blindNil: .anytime
     )
 
     var round: Round = try Round(
@@ -916,6 +958,9 @@ func customRuleOptions() throws {
 
     #expect(round.ruleOptions.penalizeFailedBid == false)
     #expect(round.ruleOptions.bagPenaltyThreshold == 5)
+    #expect(round.ruleOptions.scoreLimit == 200)
+    #expect(round.ruleOptions.nilAllowed == false)
+    #expect(round.ruleOptions.blindNil == .anytime)
 
     let engine: AIEngine = AIEngine(difficulty: .easy)
     while !round.isComplete {
@@ -924,6 +969,148 @@ func customRuleOptions() throws {
     }
 
     #expect(round.isComplete)
+}
+
+@Test
+func successfulNilScoring() throws {
+    var round: Round = try makeReadyRound()
+    try round.placeBid(playerID: "p2", bid: 0)
+    try round.placeBid(playerID: "p3", bid: 4)
+    try round.placeBid(playerID: "p4", bid: 4)
+    try round.placeBid(playerID: "p1", bid: 5)
+
+    round.playerStates[1].tricksWon = 0
+    round.playerStates[1].hand = []
+    round.playerStates[0].hand = []
+    round.playerStates[2].hand = []
+    round.playerStates[3].hand = []
+    round.calculateScores()
+    round.finalizeHand()
+
+    #expect(round.playerStates[1].player.score == 100)
+}
+
+@Test
+func failedNilScoring() throws {
+    var round: Round = try makeReadyRound()
+    try round.placeBid(playerID: "p2", bid: 0)
+    try round.placeBid(playerID: "p3", bid: 4)
+    try round.placeBid(playerID: "p4", bid: 4)
+    try round.placeBid(playerID: "p1", bid: 5)
+
+    round.playerStates[1].tricksWon = 2
+    round.playerStates[1].hand = []
+    round.playerStates[0].hand = []
+    round.playerStates[2].hand = []
+    round.playerStates[3].hand = []
+    round.calculateScores()
+
+    #expect(round.playerStates[1].player.score == -100)
+    #expect(round.playerStates[1].player.bags == 2)
+}
+
+@Test
+func blindNilScoring() throws {
+    var round: Round = try Round(
+        ruleOptions: .init(blindNil: .anytime),
+        players: makePlayers()
+    )
+    try round.placeBlindNil(playerID: "p2")
+    try round.placeBid(playerID: "p3", bid: 4)
+    try round.placeBid(playerID: "p4", bid: 4)
+    try round.placeBid(playerID: "p1", bid: 5)
+
+    #expect(round.playerStates[1].isBlindNil == true)
+    #expect(round.playerStates[1].bid == 0)
+
+    round.playerStates[1].tricksWon = 0
+    for i in 0..<4 { round.playerStates[i].hand = [] }
+    round.calculateScores()
+
+    #expect(round.playerStates[1].player.score == 200)
+}
+
+@Test
+func blindNilRejectedByDefault() throws {
+    var round: Round = try makeReadyRound()
+
+    #expect(throws: SpadesModelError.blindNilNotAllowed) {
+        try round.placeBlindNil(playerID: "p2")
+    }
+}
+
+@Test
+func blindNilWhenBehind() throws {
+    var players: [Player] = makePlayers()
+    players[0].score = 0
+    players[1].score = 0
+    players[2].score = 250
+    players[3].score = 100
+
+    var round: Round = try Round(
+        ruleOptions: .init(blindNil: .whenBehindBy(points: 200)),
+        players: players
+    )
+
+    #expect(round.canPlaceBlindNil(playerID: "p2") == true)
+    try round.placeBlindNil(playerID: "p2")
+    #expect(round.playerStates[1].isBlindNil == true)
+}
+
+@Test
+func scoreLimitEndsGame() throws {
+    var players: [Player] = makePlayers()
+    players[0].score = 480
+
+    var round: Round = try Round(
+        ruleOptions: .init(scoreLimit: 500),
+        players: players
+    )
+    try round.placeBid(playerID: "p2", bid: 3)
+    try round.placeBid(playerID: "p3", bid: 3)
+    try round.placeBid(playerID: "p4", bid: 3)
+    try round.placeBid(playerID: "p1", bid: 4)
+
+    round.playerStates[0].tricksWon = 4
+    for i in 0..<4 { round.playerStates[i].hand = [] }
+    round.calculateScores()
+    round.finalizeHand()
+
+    #expect(round.isGameComplete)
+    if case .gameComplete(let winnerID) = round.state {
+        #expect(winnerID == "p1")
+    } else {
+        Issue.record("Expected gameComplete")
+    }
+}
+
+@Test
+func nextRoundReturnsNilWhenGameOver() throws {
+    var players: [Player] = makePlayers()
+    players[0].score = 520
+
+    let previous: Round = try Round(
+        ruleOptions: .init(scoreLimit: 500),
+        players: players
+    )
+
+    let next: Round? = try Round.nextRound(previous: previous)
+    #expect(next == nil)
+}
+
+@Test
+func nextRoundCarriesScores() throws {
+    var players: [Player] = makePlayers()
+    players[0].score = 40
+    players[0].bags = 3
+
+    let previous: Round = try Round(players: players)
+    let next: Round? = try Round.nextRound(previous: previous)
+
+    #expect(next != nil)
+    #expect(next?.playerStates[0].player.score == 40)
+    #expect(next?.playerStates[0].player.bags == 3)
+    #expect(next?.dealerIndex == 1)
 }
 
 // MARK: - Round makeAIMove Extension
