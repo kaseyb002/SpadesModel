@@ -37,34 +37,11 @@ extension [Card] {
         return cards
     }
 
-    /// Builds a deck adjusted for the given player count by removing lowest
-    /// non-spade cards so the deck divides evenly.
+    /// Three-player cutthroat removes the 2♣. Four-player partnership uses all 52 cards.
     public static func deck(for playerCount: Int) -> [Card] {
-        var cards: [Card] = standardDeck()
-        let remainder: Int = cards.count % playerCount
-
-        if remainder > 0 {
-            let removable: [Card] = cards
-                .filter { !$0.suit.isTrump }
-                .sorted { a, b in
-                    if a.rank != b.rank { return a.rank < b.rank }
-                    return suitRemovalOrder(a.suit) < suitRemovalOrder(b.suit)
-                }
-
-            let toRemove: Set<CardID> = Set(removable.prefix(remainder).map(\.id))
-            cards.removeAll { toRemove.contains($0.id) }
-        }
-
-        return cards
-    }
-
-    private static func suitRemovalOrder(_ suit: Suit) -> Int {
-        switch suit {
-        case .clubs: 0
-        case .diamonds: 1
-        case .hearts: 2
-        case .spades: 3
-        }
+        let cards: [Card] = standardDeck()
+        guard playerCount == 3 else { return cards }
+        return cards.filter { $0.suit != .clubs || $0.rank != .two }
     }
 
     public var logValue: String {

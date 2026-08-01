@@ -195,11 +195,22 @@ extension Round {
     mutating func finalizeHand() {
         ended = .now
 
-        if let winner: Player = playerMeetingScoreLimit() {
-            state = .gameComplete(winnerId: winner.id)
+        if let winner: GameWinner = gameWinnerMeetingScoreLimit() {
+            state = .gameComplete(winner: winner)
+            let winnerPlayerID: PlayerID
+            let finalScore: Int
+            switch winner {
+            case .player(let playerID):
+                winnerPlayerID = playerID
+                finalScore = player(byID: playerID)?.score ?? 0
+            case .partnership(let partnershipID):
+                let partnership: Partnership? = partnership(byID: partnershipID)
+                winnerPlayerID = partnership?.playerIDs.first ?? ""
+                finalScore = partnership?.score ?? 0
+            }
             log.addAction(.init(
-                playerID: winner.id,
-                decision: .gameWon(finalScore: winner.score)
+                playerID: winnerPlayerID,
+                decision: .gameWon(winner: winner, finalScore: finalScore)
             ))
         } else {
             state = .handComplete

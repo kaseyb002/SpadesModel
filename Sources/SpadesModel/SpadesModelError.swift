@@ -3,6 +3,10 @@ import Foundation
 public enum SpadesModelError: Error, Equatable, Sendable {
     case notEnoughPlayers
     case tooManyPlayers
+    case invalidPartnerships
+    case invalidDeck
+    case duplicatePlayers
+    case invalidDealer
     case notInBiddingPhase
     case notInPlayingPhase
     case notYourTurn

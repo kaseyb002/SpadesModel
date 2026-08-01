@@ -6,31 +6,45 @@ extension Round {
         started: Date = .now,
         ruleOptions: RuleOptions = .classic,
         players: [Player],
+        partnerships: [Partnership]? = nil,
         cookedDeck: [Card]? = nil,
         dealerIndex: Int = 0
     ) throws {
-        guard players.count >= 2 else {
-            throw SpadesModelError.notEnoughPlayers
+        let mode: GameMode = try .init(playerCount: players.count)
+        guard Set(players.map(\.id)).count == players.count else {
+            throw SpadesModelError.duplicatePlayers
         }
-        guard players.count <= 6 else {
-            throw SpadesModelError.tooManyPlayers
+        guard players.indices.contains(dealerIndex) else {
+            throw SpadesModelError.invalidDealer
         }
 
         self.id = id
         self.started = started
         self.ruleOptions = ruleOptions
+        self.mode = mode
         self.dealerIndex = dealerIndex
         self.spadesBroken = false
         self.currentTrick = []
         self.completedTricks = []
         self.log = .init()
         self.ended = nil
+        self.partnerships = try Self.makePartnerships(
+            mode: mode,
+            players: players,
+            carried: partnerships
+        )
 
         let allCards: [Card]
         if let cookedDeck {
             allCards = cookedDeck
         } else {
             allCards = [Card].deck(for: players.count).shuffled()
+        }
+
+        let expectedCardCount: Int = mode == .cutthroat ? 51 : 52
+        guard allCards.count == expectedCardCount,
+              Set(allCards.map(\.id)).count == expectedCardCount else {
+            throw SpadesModelError.invalidDeck
         }
 
         self.cardsMap = Dictionary(uniqueKeysWithValues: allCards.map { ($0.id, $0) })
@@ -62,8 +76,7 @@ extension Round {
     ) throws -> Round? {
         let players: [Player] = previous.playerStates.map(\.player)
 
-        if previous.ruleOptions.scoreLimit > 0,
-           players.contains(where: { $0.score >= previous.ruleOptions.scoreLimit }) {
+        if previous.gameWinnerMeetingScoreLimit() != nil {
             return nil
         }
 
@@ -71,8 +84,34 @@ extension Round {
         return try .init(
             ruleOptions: previous.ruleOptions,
             players: players,
+            partnerships: previous.partnerships,
             cookedDeck: cookedDeck,
             dealerIndex: nextDealer
         )
+    }
+
+    private static func makePartnerships(
+        mode: GameMode,
+        players: [Player],
+        carried: [Partnership]?
+    ) throws -> [Partnership] {
+        guard mode == .partnership else { return [] }
+
+        let expectedPlayerIDs: [[PlayerID]] = [
+            [players[0].id, players[2].id],
+            [players[1].id, players[3].id],
+        ]
+
+        if let carried {
+            let isValid: Bool = carried.count == 2 && zip(carried, expectedPlayerIDs).allSatisfy {
+                $0.playerIDs == $1
+            }
+            guard isValid else { throw SpadesModelError.invalidPartnerships }
+            return carried
+        }
+
+        return expectedPlayerIDs.enumerated().map { index, playerIDs in
+            Partnership(id: "partnership-\(index + 1)", playerIDs: playerIDs)
+        }
     }
 }

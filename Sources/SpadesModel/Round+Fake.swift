@@ -49,11 +49,9 @@ extension Round {
         round.playerStates[2].tricksWon = 3
         round.playerStates[3].tricksWon = 3
 
-        round.playerStates[0].player.score = 41
-        round.playerStates[1].player.score = 30
-        round.playerStates[2].player.score = 30
-        round.playerStates[3].player.score = 30
-        round.playerStates[0].player.bags = 1
+        round.partnerships[0].score = 71
+        round.partnerships[0].bags = 1
+        round.partnerships[1].score = 60
 
         for i in 0..<round.playerStates.count {
             round.playerStates[i].hand = []
@@ -68,7 +66,9 @@ extension Round {
                   timestamp: started.addingTimeInterval(20)),
             .init(playerID: "p4", decision: .placedBid(amount: 3),
                   timestamp: started.addingTimeInterval(25)),
-            .init(playerID: "p1", decision: .scoredPoints(earned: 41, newScore: 41),
+            .init(playerID: "p1", decision: .partnershipScored(
+                partnershipId: "partnership-1", earned: 71, newScore: 71
+            ),
                   timestamp: started.addingTimeInterval(3500)),
         ])
 

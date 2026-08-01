@@ -28,11 +28,9 @@ extension Round {
         return player(byID: id)
     }
 
-    public var winner: Player? {
-        if case .gameComplete(let winnerID) = state {
-            return player(byID: winnerID)
-        }
-        return playerMeetingScoreLimit()
+    public var winner: GameWinner? {
+        if case .gameComplete(let winner) = state { return winner }
+        return gameWinnerMeetingScoreLimit()
     }
 
     public func player(byID id: PlayerID) -> Player? {
@@ -45,6 +43,28 @@ extension Round {
 
     public func playerStateIndex(for playerID: PlayerID) -> Int? {
         playerStates.firstIndex(where: { $0.player.id == playerID })
+    }
+
+    public func partnership(for playerID: PlayerID) -> Partnership? {
+        partnerships.first { $0.contains(playerID: playerID) }
+    }
+
+    public func partnership(byID id: PartnershipID) -> Partnership? {
+        partnerships.first { $0.id == id }
+    }
+
+    public func score(for playerID: PlayerID) -> Int? {
+        switch mode {
+        case .cutthroat: player(byID: playerID)?.score
+        case .partnership: partnership(for: playerID)?.score
+        }
+    }
+
+    public func bags(for playerID: PlayerID) -> Int? {
+        switch mode {
+        case .cutthroat: player(byID: playerID)?.bags
+        case .partnership: partnership(for: playerID)?.bags
+        }
     }
 
     public var tricksPerHand: Int {
@@ -68,8 +88,12 @@ extension Round {
         case .anytime:
             return true
         case .whenBehindBy(let points):
-            guard let myScore: Int = player(byID: playerID)?.score else { return false }
-            let leaderScore: Int = playerStates.map(\.player.score).max() ?? 0
+            guard let myScore: Int = score(for: playerID) else { return false }
+            let leaderScore: Int
+            switch mode {
+            case .cutthroat: leaderScore = playerStates.map(\.player.score).max() ?? 0
+            case .partnership: leaderScore = partnerships.map(\.score).max() ?? 0
+            }
             return leaderScore - myScore >= points
         }
     }
@@ -122,10 +146,30 @@ extension Round {
         return hand.compactMap { cardsMap[$0] }
     }
 
-    public func rankings() -> [(player: Player, score: Int)] {
-        playerStates
-            .map { (player: $0.player, score: $0.player.score) }
-            .sorted { $0.score > $1.score }
+    public func rankings() -> [Standing] {
+        let standings: [Standing]
+        switch mode {
+        case .cutthroat:
+            standings = playerStates.map {
+                Standing(
+                    competitor: .player($0.player.id),
+                    score: $0.player.score,
+                    bags: $0.player.bags
+                )
+            }
+        case .partnership:
+            standings = partnerships.map {
+                Standing(
+                    competitor: .partnership($0.id),
+                    score: $0.score,
+                    bags: $0.bags
+                )
+            }
+        }
+        return standings.sorted {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.bags < $1.bags
+        }
     }
 
     public var leadSuit: Suit? {
@@ -134,19 +178,27 @@ extension Round {
         return leadCard.suit
     }
 
-    func playerMeetingScoreLimit() -> Player? {
+    func gameWinnerMeetingScoreLimit() -> GameWinner? {
         let limit: Int = ruleOptions.scoreLimit
         guard limit > 0 else { return nil }
 
-        let qualified: [Player] = playerStates
-            .map(\.player)
-            .filter { $0.score >= limit }
-            .sorted { lhs, rhs in
-                if lhs.score != rhs.score { return lhs.score > rhs.score }
-                return lhs.bags < rhs.bags
-            }
-
-        return qualified.first
+        switch mode {
+        case .cutthroat:
+            return playerStates.map(\.player)
+                .filter { $0.score >= limit }
+                .sorted {
+                    if $0.score != $1.score { return $0.score > $1.score }
+                    return $0.bags < $1.bags
+                }
+                .first.map { .player($0.id) }
+        case .partnership:
+            return rankings()
+                .first(where: { $0.score >= limit })
+                .flatMap {
+                    guard case .partnership(let id) = $0.competitor else { return nil }
+                    return .partnership(id)
+                }
+        }
     }
 }
 

@@ -2,95 +2,134 @@ import Foundation
 
 extension Round {
     mutating func calculateScores() {
-        for i in 0..<playerStates.count {
-            guard let bid: Int = playerStates[i].bid else { continue }
+        switch mode {
+        case .cutthroat:
+            calculateCutthroatScores()
+        case .partnership:
+            calculatePartnershipScores()
+        }
+    }
 
-            let tricks: Int = playerStates[i].tricksWon
+    private mutating func calculateCutthroatScores() {
+        for index in playerStates.indices {
+            guard let bid: Int = playerStates[index].bid else { continue }
+            let tricks: Int = playerStates[index].tricksWon
 
             if bid == 0 {
-                scoreNilBid(at: i, tricks: tricks)
-            } else if tricks >= bid {
-                scoreMadeBid(at: i, bid: bid, tricks: tricks)
+                let nilPoints: Int = playerStates[index].isBlindNil
+                    ? ruleOptions.nilPoints * 2
+                    : ruleOptions.nilPoints
+                let earned: Int = tricks == 0 ? nilPoints : -nilPoints
+                playerStates[index].player.score += earned
+                if tricks > 0 { playerStates[index].player.bags += tricks }
+                logPlayerScore(index: index, earned: earned)
+                applyPlayerBagPenalties(at: index)
             } else {
-                scoreFailedBid(at: i, bid: bid)
+                scoreIndividualContract(at: index, bid: bid, tricks: tricks)
             }
         }
     }
 
-    private mutating func scoreNilBid(at index: Int, tricks: Int) {
-        let isBlind: Bool = playerStates[index].isBlindNil
-        let points: Int = isBlind
-            ? ruleOptions.nilPoints * 2
-            : ruleOptions.nilPoints
+    private mutating func calculatePartnershipScores() {
+        for partnershipIndex in partnerships.indices {
+            let memberIndices: [Int] = partnerships[partnershipIndex].playerIDs.compactMap {
+                playerStateIndex(for: $0)
+            }
+            guard memberIndices.count == 2 else { continue }
 
-        if tricks == 0 {
-            playerStates[index].player.score += points
+            let contractBid: Int = memberIndices.reduce(0) { total, index in
+                let bid: Int = playerStates[index].bid ?? 0
+                return total + (bid > 0 ? bid : 0)
+            }
+            let teamTricks: Int = memberIndices.reduce(0) {
+                $0 + playerStates[$1].tricksWon
+            }
+
+            var earned: Int = 0
+            if teamTricks >= contractBid {
+                let overtricks: Int = teamTricks - contractBid
+                earned += contractBid * 10 + overtricks
+                partnerships[partnershipIndex].bags += overtricks
+            } else if ruleOptions.penalizeFailedBid {
+                earned -= contractBid * 10
+            }
+
+            for index in memberIndices where playerStates[index].bid == 0 {
+                let nilPoints: Int = playerStates[index].isBlindNil
+                    ? ruleOptions.nilPoints * 2
+                    : ruleOptions.nilPoints
+                earned += playerStates[index].tricksWon == 0 ? nilPoints : -nilPoints
+            }
+
+            partnerships[partnershipIndex].score += earned
             log.addAction(.init(
-                playerID: playerStates[index].player.id,
-                decision: .scoredPoints(
-                    earned: points,
-                    newScore: playerStates[index].player.score
+                playerID: partnerships[partnershipIndex].playerIDs[0],
+                decision: .partnershipScored(
+                    partnershipId: partnerships[partnershipIndex].id,
+                    earned: earned,
+                    newScore: partnerships[partnershipIndex].score
                 )
             ))
+            applyPartnershipBagPenalties(at: partnershipIndex)
+        }
+    }
+
+    private mutating func scoreIndividualContract(at index: Int, bid: Int, tricks: Int) {
+        let earned: Int
+        if tricks >= bid {
+            let overtricks: Int = tricks - bid
+            earned = bid * 10 + overtricks
+            playerStates[index].player.bags += overtricks
         } else {
-            playerStates[index].player.score -= points
-            playerStates[index].player.bags += tricks
-            log.addAction(.init(
-                playerID: playerStates[index].player.id,
-                decision: .scoredPoints(
-                    earned: -points,
-                    newScore: playerStates[index].player.score
-                )
-            ))
-            applyBagPenalties(at: index)
+            earned = ruleOptions.penalizeFailedBid ? -(bid * 10) : 0
         }
+        playerStates[index].player.score += earned
+        logPlayerScore(index: index, earned: earned)
+        applyPlayerBagPenalties(at: index)
     }
 
-    private mutating func scoreMadeBid(at index: Int, bid: Int, tricks: Int) {
-        let overtricks: Int = tricks - bid
-        let basePoints: Int = bid * 10
-        playerStates[index].player.score += basePoints + overtricks
-        playerStates[index].player.bags += overtricks
-
+    private mutating func logPlayerScore(index: Int, earned: Int) {
         log.addAction(.init(
             playerID: playerStates[index].player.id,
             decision: .scoredPoints(
-                earned: basePoints + overtricks,
-                newScore: playerStates[index].player.score
-            )
-        ))
-
-        applyBagPenalties(at: index)
-    }
-
-    private mutating func scoreFailedBid(at index: Int, bid: Int) {
-        if ruleOptions.penalizeFailedBid {
-            playerStates[index].player.score -= bid * 10
-        }
-
-        log.addAction(.init(
-            playerID: playerStates[index].player.id,
-            decision: .scoredPoints(
-                earned: ruleOptions.penalizeFailedBid ? -(bid * 10) : 0,
+                earned: earned,
                 newScore: playerStates[index].player.score
             )
         ))
     }
 
-    private mutating func applyBagPenalties(at index: Int) {
+    private mutating func applyPlayerBagPenalties(at index: Int) {
         guard ruleOptions.bagPenaltyThreshold > 0 else { return }
-
         while playerStates[index].player.bags >= ruleOptions.bagPenaltyThreshold {
             playerStates[index].player.bags -= ruleOptions.bagPenaltyThreshold
             playerStates[index].player.score -= ruleOptions.bagPenaltyAmount
+            logBagPenalty(playerID: playerStates[index].player.id)
+        }
+    }
 
+    private mutating func applyPartnershipBagPenalties(at index: Int) {
+        guard ruleOptions.bagPenaltyThreshold > 0 else { return }
+        while partnerships[index].bags >= ruleOptions.bagPenaltyThreshold {
+            partnerships[index].bags -= ruleOptions.bagPenaltyThreshold
+            partnerships[index].score -= ruleOptions.bagPenaltyAmount
             log.addAction(.init(
-                playerID: playerStates[index].player.id,
-                decision: .bagPenalty(
+                playerID: partnerships[index].playerIDs[0],
+                decision: .partnershipBagPenalty(
+                    partnershipId: partnerships[index].id,
                     bags: ruleOptions.bagPenaltyThreshold,
                     penalty: ruleOptions.bagPenaltyAmount
                 )
             ))
         }
+    }
+
+    private mutating func logBagPenalty(playerID: PlayerID) {
+        log.addAction(.init(
+            playerID: playerID,
+            decision: .bagPenalty(
+                bags: ruleOptions.bagPenaltyThreshold,
+                penalty: ruleOptions.bagPenaltyAmount
+            )
+        ))
     }
 }

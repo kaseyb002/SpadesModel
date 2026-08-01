@@ -77,13 +77,10 @@ func initializeRoundFailsWithTooManyPlayers() {
 }
 
 @Test
-func initializeTwoPlayerRound() throws {
-    let round: Round = try makeReadyRound(playerCount: 2)
-
-    #expect(round.playerStates.count == 2)
-    #expect(round.playerStates[0].hand.count == 26)
-    #expect(round.playerStates[1].hand.count == 26)
-    #expect(round.cardsMap.count == 52)
+func initializeTwoPlayerRoundIsRejected() {
+    #expect(throws: SpadesModelError.notEnoughPlayers) {
+        try makeReadyRound(playerCount: 2)
+    }
 }
 
 @Test
@@ -95,28 +92,56 @@ func initializeThreePlayerRound() throws {
     #expect(round.playerStates[1].hand.count == 17)
     #expect(round.playerStates[2].hand.count == 17)
     #expect(round.cardsMap.count == 51)
+    #expect(round.mode == .cutthroat)
+    #expect(round.partnerships.isEmpty)
 }
 
 @Test
-func initializeFivePlayerRound() throws {
-    let round: Round = try makeReadyRound(playerCount: 5)
+func initializeFourPlayerPartnershipsUseOppositeSeats() throws {
+    let round: Round = try makeReadyRound(playerCount: 4)
 
-    #expect(round.playerStates.count == 5)
-    for ps in round.playerStates {
-        #expect(ps.hand.count == 10)
-    }
-    #expect(round.cardsMap.count == 50)
+    #expect(round.mode == .partnership)
+    #expect(round.partnerships.count == 2)
+    #expect(round.partnerships[0].playerIDs == ["p1", "p3"])
+    #expect(round.partnerships[1].playerIDs == ["p2", "p4"])
+    #expect(round.partnership(for: "p1")?.id == round.partnership(for: "p3")?.id)
+    #expect(round.partnership(for: "p2")?.id == round.partnership(for: "p4")?.id)
 }
 
 @Test
-func initializeSixPlayerRound() throws {
-    let round: Round = try makeReadyRound(playerCount: 6)
-
-    #expect(round.playerStates.count == 6)
-    for ps in round.playerStates {
-        #expect(ps.hand.count == 8)
+func cookedDeckMustMatchGameMode() {
+    #expect(throws: SpadesModelError.invalidDeck) {
+        try Round(players: makePlayers(count: 3), cookedDeck: [Card].standardDeck())
     }
-    #expect(round.cardsMap.count == 48)
+}
+
+@Test
+func duplicatePlayersAreRejected() {
+    let player: Player = .init(id: "same", name: "Same")
+    #expect(throws: SpadesModelError.duplicatePlayers) {
+        try Round(players: [player, player, player])
+    }
+}
+
+@Test
+func invalidDealerIsRejected() {
+    #expect(throws: SpadesModelError.invalidDealer) {
+        try Round(players: makePlayers(count: 3), dealerIndex: 3)
+    }
+}
+
+@Test
+func initializeFivePlayerRoundIsRejected() {
+    #expect(throws: SpadesModelError.tooManyPlayers) {
+        try makeReadyRound(playerCount: 5)
+    }
+}
+
+@Test
+func initializeSixPlayerRoundIsRejected() {
+    #expect(throws: SpadesModelError.tooManyPlayers) {
+        try makeReadyRound(playerCount: 6)
+    }
 }
 
 // MARK: - Deck Tests
@@ -141,20 +166,8 @@ func deckForThreePlayers() {
 }
 
 @Test
-func deckForFivePlayers() {
-    let deck: [Card] = [Card].deck(for: 5)
-    #expect(deck.count == 50)
-}
-
-@Test
-func deckForSixPlayers() {
-    let deck: [Card] = [Card].deck(for: 6)
-    #expect(deck.count == 48)
-}
-
-@Test
 func deckNeverRemovesSpades() {
-    for playerCount in 2...6 {
+    for playerCount in 3...4 {
         let deck: [Card] = [Card].deck(for: playerCount)
         let spadeCount: Int = deck.filter { $0.suit == .spades }.count
         #expect(spadeCount == 13, "Spades should never be removed for \(playerCount) players")
@@ -429,52 +442,67 @@ func trickResolution() throws {
 
 @Test
 func trumpBeatsLeadSuit() throws {
-    let players: [Player] = makePlayers(count: 2)
-    let aceOfHearts: Card = Card(id: 0, suit: .hearts, rank: .ace)
-    let twoOfSpades: Card = Card(id: 1, suit: .spades, rank: .two)
-    let fillerCards: [Card] = (2..<52).map { id in
-        Card(id: id, suit: .diamonds, rank: Rank.allCases[id % 13])
-    }
-    let deck: [Card] = [aceOfHearts, twoOfSpades] + fillerCards
-
-    var round: Round = try Round(players: players, cookedDeck: deck)
-
-    try round.placeBid(playerID: "p2", bid: 5)
-    try round.placeBid(playerID: "p1", bid: 5)
-
-    guard case .playing(let firstID) = round.state else {
-        Issue.record("Expected playing state")
-        return
-    }
-
-    let firstIndex: Int = round.playerStateIndex(for: firstID)!
-    let firstHand: [CardID] = round.playerStates[firstIndex].hand
-    let heartInHand: Card? = firstHand.compactMap({ round.cardsMap[$0] })
-        .first(where: { $0.suit == .hearts })
-
-    if let heart: Card = heartInHand {
-        try round.playCard(playerID: firstID, cardID: heart.id)
-
-        guard case .playing(let secondID) = round.state else { return }
-        let secondIndex: Int = round.playerStateIndex(for: secondID)!
-        let secondHand: [CardID] = round.playerStates[secondIndex].hand
-
-        let hasHearts: Bool = secondHand.contains { round.cardsMap[$0]?.suit == .hearts }
-        if !hasHearts {
-            let spadeInHand: Card? = secondHand.compactMap({ round.cardsMap[$0] })
-                .first(where: { $0.suit == .spades })
-            if let spade: Card = spadeInHand {
-                try round.playCard(playerID: secondID, cardID: spade.id)
-
-                #expect(round.completedTricks.count == 1)
-                #expect(round.completedTricks[0].winnerID == secondID)
-                #expect(round.spadesBroken == true)
-            }
-        }
-    }
+    let round: Round = try makeReadyRound(playerCount: 3)
+    let aceOfHearts: Card = Card(id: 100, suit: .hearts, rank: .ace)
+    let twoOfSpades: Card = Card(id: 101, suit: .spades, rank: .two)
+    #expect(round.beats(twoOfSpades, beats: aceOfHearts, leadSuit: .hearts))
 }
 
 // MARK: - Scoring Tests
+
+@Test
+func cutthroatScoresEveryPlayerIndividually() throws {
+    var round: Round = try makeReadyRound(playerCount: 3)
+    round.playerStates[0].bid = 3
+    round.playerStates[0].tricksWon = 4
+    round.playerStates[1].bid = 4
+    round.playerStates[1].tricksWon = 3
+    round.playerStates[2].bid = 0
+    round.playerStates[2].tricksWon = 0
+
+    round.calculateScores()
+
+    #expect(round.playerStates[0].player.score == 31)
+    #expect(round.playerStates[0].player.bags == 1)
+    #expect(round.playerStates[1].player.score == -40)
+    #expect(round.playerStates[2].player.score == 100)
+}
+
+@Test
+func partnershipCombinesContractTricksAndBags() throws {
+    var round: Round = try makeReadyRound(playerCount: 4)
+    round.playerStates[0].bid = 3
+    round.playerStates[0].tricksWon = 2
+    round.playerStates[2].bid = 4
+    round.playerStates[2].tricksWon = 6
+    round.playerStates[1].bid = 3
+    round.playerStates[1].tricksWon = 2
+    round.playerStates[3].bid = 3
+    round.playerStates[3].tricksWon = 3
+
+    round.calculateScores()
+
+    #expect(round.partnership(for: "p1")?.score == 71)
+    #expect(round.partnership(for: "p1")?.bags == 1)
+    #expect(round.partnership(for: "p2")?.score == -60)
+}
+
+@Test
+func partnershipBagPenaltyAppliesToSharedBagTotal() throws {
+    var round: Round = try makeReadyRound(playerCount: 4)
+    round.partnerships[0].bags = 9
+    round.playerStates[0].bid = 3
+    round.playerStates[0].tricksWon = 4
+    round.playerStates[2].bid = 3
+    round.playerStates[2].tricksWon = 4
+    round.playerStates[1].bid = 3
+    round.playerStates[3].bid = 3
+
+    round.calculateScores()
+
+    #expect(round.partnerships[0].score == -38)
+    #expect(round.partnerships[0].bags == 1)
+}
 
 @Test
 func scoringMadeBid() throws {
@@ -503,17 +531,25 @@ func bagPenalty() {
 
 @Test
 func rankings() throws {
-    var round: Round = try makeReadyRound()
+    var round: Round = try makeReadyRound(playerCount: 3)
     round.playerStates[0].player.score = 150
     round.playerStates[1].player.score = 200
     round.playerStates[2].player.score = 100
-    round.playerStates[3].player.score = 175
 
     let ranks = round.rankings()
-    #expect(ranks[0].player.id == "p2")
-    #expect(ranks[1].player.id == "p4")
-    #expect(ranks[2].player.id == "p1")
-    #expect(ranks[3].player.id == "p3")
+    #expect(ranks.map(\.competitor) == [.player("p2"), .player("p1"), .player("p3")])
+}
+
+@Test
+func partnershipRankingsContainTeamsRatherThanPlayers() throws {
+    var round: Round = try makeReadyRound(playerCount: 4)
+    round.partnerships[0].score = 120
+    round.partnerships[1].score = 180
+
+    #expect(round.rankings().map(\.competitor) == [
+        .partnership("partnership-2"),
+        .partnership("partnership-1"),
+    ])
 }
 
 // MARK: - Legal Cards Tests
@@ -682,21 +718,6 @@ func aiEngineAllDifficulties() throws {
 // MARK: - Multi-Player AI Tests
 
 @Test
-func aiTwoPlayerGame() throws {
-    var round: Round = try makeReadyRound(playerCount: 2)
-    let engine: AIEngine = AIEngine(difficulty: .medium)
-
-    while !round.isComplete {
-        guard let playerID: PlayerID = round.currentPlayerID else { break }
-        try engine.makeMove(on: &round, playerID: playerID)
-    }
-
-    #expect(round.isComplete)
-    let totalTricks: Int = round.playerStates.reduce(0) { $0 + $1.tricksWon }
-    #expect(totalTricks == 26)
-}
-
-@Test
 func aiThreePlayerGame() throws {
     var round: Round = try makeReadyRound(playerCount: 3)
     let engine: AIEngine = AIEngine(difficulty: .medium)
@@ -709,36 +730,6 @@ func aiThreePlayerGame() throws {
     #expect(round.isComplete)
     let totalTricks: Int = round.playerStates.reduce(0) { $0 + $1.tricksWon }
     #expect(totalTricks == 17)
-}
-
-@Test
-func aiFivePlayerGame() throws {
-    var round: Round = try makeReadyRound(playerCount: 5)
-    let engine: AIEngine = AIEngine(difficulty: .medium)
-
-    while !round.isComplete {
-        guard let playerID: PlayerID = round.currentPlayerID else { break }
-        try engine.makeMove(on: &round, playerID: playerID)
-    }
-
-    #expect(round.isComplete)
-    let totalTricks: Int = round.playerStates.reduce(0) { $0 + $1.tricksWon }
-    #expect(totalTricks == 10)
-}
-
-@Test
-func aiSixPlayerGame() throws {
-    var round: Round = try makeReadyRound(playerCount: 6)
-    let engine: AIEngine = AIEngine(difficulty: .hard)
-
-    while !round.isComplete {
-        guard let playerID: PlayerID = round.currentPlayerID else { break }
-        try engine.makeMove(on: &round, playerID: playerID)
-    }
-
-    #expect(round.isComplete)
-    let totalTricks: Int = round.playerStates.reduce(0) { $0 + $1.tricksWon }
-    #expect(totalTricks == 8)
 }
 
 // MARK: - Full Round Playthrough
@@ -980,6 +971,7 @@ func successfulNilScoring() throws {
     try round.placeBid(playerID: "p1", bid: 5)
 
     round.playerStates[1].tricksWon = 0
+    round.playerStates[3].tricksWon = 4
     round.playerStates[1].hand = []
     round.playerStates[0].hand = []
     round.playerStates[2].hand = []
@@ -987,7 +979,7 @@ func successfulNilScoring() throws {
     round.calculateScores()
     round.finalizeHand()
 
-    #expect(round.playerStates[1].player.score == 100)
+    #expect(round.partnership(for: "p2")?.score == 140)
 }
 
 @Test
@@ -999,14 +991,15 @@ func failedNilScoring() throws {
     try round.placeBid(playerID: "p1", bid: 5)
 
     round.playerStates[1].tricksWon = 2
+    round.playerStates[3].tricksWon = 4
     round.playerStates[1].hand = []
     round.playerStates[0].hand = []
     round.playerStates[2].hand = []
     round.playerStates[3].hand = []
     round.calculateScores()
 
-    #expect(round.playerStates[1].player.score == -100)
-    #expect(round.playerStates[1].player.bags == 2)
+    #expect(round.partnership(for: "p2")?.score == -58)
+    #expect(round.partnership(for: "p2")?.bags == 2)
 }
 
 @Test
@@ -1024,10 +1017,11 @@ func blindNilScoring() throws {
     #expect(round.playerStates[1].bid == 0)
 
     round.playerStates[1].tricksWon = 0
+    round.playerStates[3].tricksWon = 4
     for i in 0..<4 { round.playerStates[i].hand = [] }
     round.calculateScores()
 
-    #expect(round.playerStates[1].player.score == 200)
+    #expect(round.partnership(for: "p2")?.score == 240)
 }
 
 @Test
@@ -1041,16 +1035,12 @@ func blindNilRejectedByDefault() throws {
 
 @Test
 func blindNilWhenBehind() throws {
-    var players: [Player] = makePlayers()
-    players[0].score = 0
-    players[1].score = 0
-    players[2].score = 250
-    players[3].score = 100
-
     var round: Round = try Round(
         ruleOptions: .init(blindNil: .whenBehindBy(points: 200)),
-        players: players
+        players: makePlayers()
     )
+    round.partnerships[0].score = 250
+    round.partnerships[1].score = 0
 
     #expect(round.canPlaceBlindNil(playerID: "p2") == true)
     try round.placeBlindNil(playerID: "p2")
@@ -1059,13 +1049,11 @@ func blindNilWhenBehind() throws {
 
 @Test
 func scoreLimitEndsGame() throws {
-    var players: [Player] = makePlayers()
-    players[0].score = 480
-
     var round: Round = try Round(
         ruleOptions: .init(scoreLimit: 500),
-        players: players
+        players: makePlayers()
     )
+    round.partnerships[0].score = 570
     try round.placeBid(playerID: "p2", bid: 3)
     try round.placeBid(playerID: "p3", bid: 3)
     try round.placeBid(playerID: "p4", bid: 3)
@@ -1077,8 +1065,8 @@ func scoreLimitEndsGame() throws {
     round.finalizeHand()
 
     #expect(round.isGameComplete)
-    if case .gameComplete(let winnerID) = round.state {
-        #expect(winnerID == "p1")
+    if case .gameComplete(let winner) = round.state {
+        #expect(winner == .partnership("partnership-1"))
     } else {
         Issue.record("Expected gameComplete")
     }
@@ -1086,13 +1074,11 @@ func scoreLimitEndsGame() throws {
 
 @Test
 func nextRoundReturnsNilWhenGameOver() throws {
-    var players: [Player] = makePlayers()
-    players[0].score = 520
-
-    let previous: Round = try Round(
+    var previous: Round = try Round(
         ruleOptions: .init(scoreLimit: 500),
-        players: players
+        players: makePlayers()
     )
+    previous.partnerships[0].score = 520
 
     let next: Round? = try Round.nextRound(previous: previous)
     #expect(next == nil)
@@ -1100,16 +1086,14 @@ func nextRoundReturnsNilWhenGameOver() throws {
 
 @Test
 func nextRoundCarriesScores() throws {
-    var players: [Player] = makePlayers()
-    players[0].score = 40
-    players[0].bags = 3
-
-    let previous: Round = try Round(players: players)
+    var previous: Round = try Round(players: makePlayers())
+    previous.partnerships[0].score = 40
+    previous.partnerships[0].bags = 3
     let next: Round? = try Round.nextRound(previous: previous)
 
     #expect(next != nil)
-    #expect(next?.playerStates[0].player.score == 40)
-    #expect(next?.playerStates[0].player.bags == 3)
+    #expect(next?.partnerships[0].score == 40)
+    #expect(next?.partnerships[0].bags == 3)
     #expect(next?.dealerIndex == 1)
 }
 

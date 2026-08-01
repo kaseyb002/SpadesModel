@@ -97,8 +97,14 @@ public struct AIEngine: Sendable {
     }
 
     private func shouldBidBlindNil(in round: Round, playerID: PlayerID) -> Bool {
-        guard let score: Int = round.player(byID: playerID)?.score else { return false }
-        let leader: Int = round.playerStates.map(\.player.score).max() ?? 0
+        guard let score: Int = round.score(for: playerID) else { return false }
+        let leader: Int
+        switch round.mode {
+        case .cutthroat:
+            leader = round.playerStates.map(\.player.score).max() ?? 0
+        case .partnership:
+            leader = round.partnerships.map(\.score).max() ?? 0
+        }
         return leader - score >= 200
     }
 

@@ -16,7 +16,9 @@ extension Round {
                 case wonTrick(trickNumber: Int)
                 case scoredPoints(earned: Int, newScore: Int)
                 case bagPenalty(bags: Int, penalty: Int)
-                case gameWon(finalScore: Int)
+                case partnershipScored(partnershipId: PartnershipID, earned: Int, newScore: Int)
+                case partnershipBagPenalty(partnershipId: PartnershipID, bags: Int, penalty: Int)
+                case gameWon(winner: GameWinner, finalScore: Int)
 
                 public enum CodingKeys: String, CodingKey {
                     case placedBid
@@ -25,6 +27,8 @@ extension Round {
                     case wonTrick
                     case scoredPoints
                     case bagPenalty
+                    case partnershipScored
+                    case partnershipBagPenalty
                     case gameWon
                 }
             }
