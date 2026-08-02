@@ -49,7 +49,7 @@ extension Round {
         round.playerStates[2].tricksWon = 3
         round.playerStates[3].tricksWon = 3
 
-        round.partnerships[0].score = 71
+        round.partnerships[0].score = 61
         round.partnerships[0].bags = 1
         round.partnerships[1].score = 60
 
@@ -67,7 +67,11 @@ extension Round {
             .init(playerID: "p4", decision: .placedBid(amount: 3),
                   timestamp: started.addingTimeInterval(25)),
             .init(playerID: "p1", decision: .partnershipScored(
-                partnershipId: "partnership-1", earned: 71, newScore: 71
+                partnershipId: "partnership-1", earned: 61, newScore: 61
+            ),
+                  timestamp: started.addingTimeInterval(3500)),
+            .init(playerID: "p2", decision: .partnershipScored(
+                partnershipId: "partnership-2", earned: 60, newScore: 60
             ),
                   timestamp: started.addingTimeInterval(3500)),
         ])
